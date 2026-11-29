@@ -31,6 +31,7 @@ class _FakeSource extends UpdateSource {
     required Directory workDir,
     Map<String, String>? headers,
     DownloadProgressCallback? onProgress,
+    DownloadToken? token,
   }) async {
     if (failDownload) throw const FileSystemException('network down');
     onProgress?.call(50, 100);
@@ -56,6 +57,10 @@ class _RecordingNotifier implements UpdateNotifier {
 
   @override
   Future<void> showDownloadProgress(UpdateState state) async => progressCount++;
+
+  @override
+  Future<void> showPaused(UpdateState state) async =>
+      phases.add(UpdatePhase.paused);
 
   @override
   Future<void> showReadyToInstall(UpdateState state) async {
@@ -179,8 +184,7 @@ void main() {
     expect(state.info!.updateAvailable, isTrue);
   });
 
-  test('ignores the same version when the build number is not newer',
-      () async {
+  test('ignores the same version when the build number is not newer', () async {
     final controller = build(
       _FakeSource(
         const UpdateCandidate(

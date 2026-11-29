@@ -2,6 +2,7 @@
 /// a self-hosted CI feed, then show a native or fully custom update UI.
 library;
 
+export 'src/models/download_token.dart';
 export 'src/models/prepared_update.dart';
 export 'src/models/update_candidate.dart';
 export 'src/services/artifact_downloader.dart';

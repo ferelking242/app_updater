@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'models/download_token.dart';
 import 'models/prepared_update.dart';
 import 'models/update_candidate.dart';
 import 'sources/update_source.dart';
@@ -18,6 +19,7 @@ enum UpdatePhase {
   upToDate,
   available,
   downloading,
+  paused,
   readyToInstall,
   installing,
   installed,
@@ -47,6 +49,7 @@ class UpdateState {
   bool get updateAvailable =>
       phase == UpdatePhase.available ||
       phase == UpdatePhase.downloading ||
+      phase == UpdatePhase.paused ||
       phase == UpdatePhase.readyToInstall ||
       phase == UpdatePhase.installing ||
       phase == UpdatePhase.installed;
@@ -125,6 +128,9 @@ abstract class UpdateNotifier {
 
   Future<void> showDownloadProgress(UpdateState state);
 
+  /// The transfer stopped on purpose; the partial file is kept.
+  Future<void> showPaused(UpdateState state) async {}
+
   Future<void> showReadyToInstall(UpdateState state);
 
   Future<void> cancel();
@@ -141,6 +147,9 @@ class NoopUpdateNotifier implements UpdateNotifier {
 
   @override
   Future<void> showDownloadProgress(UpdateState state) async {}
+
+  @override
+  Future<void> showPaused(UpdateState state) async {}
 
   @override
   Future<void> showReadyToInstall(UpdateState state) async {}
@@ -219,6 +228,7 @@ class AppUpdateController {
   UpdateState _state = const UpdateState();
   Timer? _timer;
   bool _busy = false;
+  DownloadToken? _downloadToken;
 
   /// Every state transition, for UI badges and debug overlays.
   Stream<UpdateState> get states => _states.stream;
@@ -357,13 +367,22 @@ class AppUpdateController {
     }
 
     _busy = true;
-    _emit(_state.copyWith(phase: UpdatePhase.downloading, progress: 0));
+    final token = DownloadToken();
+    _downloadToken = token;
+    _emit(
+      _state.copyWith(
+        phase: UpdatePhase.downloading,
+        progress: _state.progress ?? 0,
+        clearError: true,
+      ),
+    );
     try {
       final dir = await _resolveWorkDir();
       final prepared = await source.prepareDownload(
         candidate,
         artifact,
         workDir: dir,
+        token: token,
         onProgress: (received, total) {
           final progress = total > 0 ? received / total : null;
           _emit(_state.copyWith(progress: progress));
@@ -382,14 +401,58 @@ class AppUpdateController {
 
       if (installAfterDownload) await install();
       return _state;
+    } on DownloadPausedException {
+      // The partial file is on disk: the next download() resumes from it.
+      final state = _state.copyWith(phase: UpdatePhase.paused);
+      _emit(state);
+      await _notifier.showPaused(state);
+      return state;
+    } on DownloadCancelledException {
+      final state = _state.copyWith(
+        phase: UpdatePhase.available,
+        progress: 0,
+        clearError: true,
+      );
+      _emit(state);
+      await _notifier.cancel();
+      return state;
     } catch (error) {
       final state = _state.copyWith(phase: UpdatePhase.failed, error: error);
       _emit(state);
       await _notifier.showError(state);
       return state;
     } finally {
+      _downloadToken = null;
       _busy = false;
     }
+  }
+
+  /// Stops the running transfer at the next chunk.
+  ///
+  /// The bytes already received stay in `<file>.part`, so [download] resumes
+  /// from that offset instead of starting over.
+  void pauseDownload() {
+    if (_state.phase != UpdatePhase.downloading) return;
+    _downloadToken?.pause();
+  }
+
+  /// Picks the transfer up where [pauseDownload] left it.
+  Future<UpdateState> resumeDownload() => download();
+
+  /// Stops the transfer and drops the partial file.
+  void cancelDownload() {
+    if (_state.phase != UpdatePhase.downloading) {
+      // Nothing in flight: forget the downloaded build as well.
+      unawaited(clearPrepared(deleteFile: true));
+      if (_state.phase == UpdatePhase.paused) {
+        _emit(
+          _state.copyWith(phase: UpdatePhase.available, progress: 0),
+        );
+        unawaited(_notifier.cancel());
+      }
+      return;
+    }
+    _downloadToken?.cancel();
   }
 
   /// Installs the downloaded build.

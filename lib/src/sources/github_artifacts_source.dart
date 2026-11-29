@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../models/download_token.dart';
 import '../models/prepared_update.dart';
 import '../models/update_candidate.dart';
 import '../utils/version_utils.dart';
@@ -113,6 +114,7 @@ class GitHubArtifactsSource extends UpdateSource {
     required Directory workDir,
     Map<String, String>? headers,
     DownloadProgressCallback? onProgress,
+    DownloadToken? token,
   }) {
     return super.prepareDownload(
       candidate,
@@ -120,6 +122,7 @@ class GitHubArtifactsSource extends UpdateSource {
       workDir: workDir,
       headers: _requestHeaders(extra: headers),
       onProgress: onProgress,
+      token: token,
     );
   }
 

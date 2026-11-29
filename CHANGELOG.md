@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 3.3.0
+
+- **Pausable downloads.** `AppUpdateController.pauseDownload()` stops the
+  transfer at the next chunk, `resumeDownload()` picks it up from the same byte
+  offset (`.part` + `Range`), and `cancelDownload()` drops the partial file and
+  returns to `available`. New `UpdatePhase.paused` state and
+  `UpdateNotifier.showPaused` hook.
+- `DownloadToken` is threaded through `UpdateSource.prepareDownload` and
+  `ArtifactDownloader.download`, so a host app can offer pause / resume /
+  cancel buttons.
+
 ## 3.2.1
 
 - `clearPrepared(deleteFile: true)` removes the APK too, and a check that finds

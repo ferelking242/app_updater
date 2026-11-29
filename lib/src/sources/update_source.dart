@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../models/download_token.dart';
 import '../models/prepared_update.dart';
 import '../models/update_candidate.dart';
 import '../services/artifact_downloader.dart';
@@ -36,6 +37,7 @@ abstract class UpdateSource {
     required Directory workDir,
     Map<String, String>? headers,
     DownloadProgressCallback? onProgress,
+    DownloadToken? token,
   }) {
     return downloader.downloadPrepared(
       candidate: candidate,
@@ -43,6 +45,7 @@ abstract class UpdateSource {
       workDir: workDir,
       headers: headers,
       onProgress: onProgress,
+      token: token,
     );
   }
 }

@@ -346,6 +346,8 @@ complete example.
 | Check at startup | `await controller.checkOnLaunch()` |
 | Manual check | `await controller.check(manual: true)` |
 | Download | `await controller.download()` |
+| Pause / resume | `controller.pauseDownload()` / `await controller.resumeDownload()` |
+| Cancel | `controller.cancelDownload()` |
 | Install | `await controller.install()` |
 | Observe | `controller.states.listen(...)` |
 
@@ -353,6 +355,10 @@ Your app owns the platform part: `UpdateNotifier` posts the notification with
 an **Install** button, `UpdateInstaller` runs the APK intent (or a silent
 installer such as Shizuku/Device Owner). The package decides *when* to act, the
 host decides *how*.
+
+Downloads resume from the byte already received: pausing keeps `<file>.part`
+and the next `download()` sends a `Range` request, so a 56 MB APK on a flaky
+network never starts over.
 
 A complete Flutter integration — settings toggle, launch check, notification
 with an install action — lives in [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md).

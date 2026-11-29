@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../models/download_token.dart';
 import '../models/prepared_update.dart';
 import '../models/update_candidate.dart';
 import 'update_source.dart';
@@ -68,6 +69,7 @@ class CompositeUpdateSource extends UpdateSource {
     required Directory workDir,
     Map<String, String>? headers,
     DownloadProgressCallback? onProgress,
+    DownloadToken? token,
   }) {
     final provider = candidate.metadata['provider']?.toString();
     final source = sources.firstWhere(
@@ -80,6 +82,7 @@ class CompositeUpdateSource extends UpdateSource {
       workDir: workDir,
       headers: headers,
       onProgress: onProgress,
+      token: token,
     );
   }
 

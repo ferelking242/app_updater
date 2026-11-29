@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../models/download_token.dart';
 import '../models/update_candidate.dart';
 import '../models/prepared_update.dart';
 
@@ -35,6 +36,7 @@ class ArtifactDownloader {
     DownloadProgressCallback? onProgress,
     String? expectedSha256,
     bool resume = true,
+    DownloadToken? token,
   }) async {
     await destination.parent.create(recursive: true);
     final partial = File('${destination.path}.part');
@@ -104,19 +106,36 @@ class ArtifactDownloader {
     final sink = partial.openWrite(
       mode: have > 0 ? FileMode.append : FileMode.write,
     );
+    var closed = false;
+    Future<void> closeSink() async {
+      if (closed) return;
+      closed = true;
+      await sink.flush();
+      await sink.close();
+    }
+
     try {
       await for (final chunk in response.stream) {
+        if (token?.isCancelled ?? false) {
+          await closeSink();
+          if (await partial.exists()) await partial.delete();
+          throw const DownloadCancelledException();
+        }
+        if (token?.isPaused ?? false) {
+          // Stop cleanly and keep the partial: the caller resumes from this
+          // offset with a Range request.
+          await closeSink();
+          throw const DownloadPausedException();
+        }
         sink.add(chunk);
         hasher.add(chunk);
         received += chunk.length;
         onProgress?.call(received, total);
       }
-      await sink.flush();
-      await sink.close();
+      await closeSink();
       hasher.close();
     } catch (_) {
-      await sink.close();
-      // Keep the partial file: the next attempt resumes from it.
+      await closeSink();
       rethrow;
     }
 
@@ -176,6 +195,7 @@ class ArtifactDownloader {
     required Directory workDir,
     Map<String, String>? headers,
     DownloadProgressCallback? onProgress,
+    DownloadToken? token,
   }) async {
     final url = artifact.url;
     if (url == null || url.isEmpty) {
@@ -189,6 +209,7 @@ class ArtifactDownloader {
       headers: headers,
       onProgress: onProgress,
       expectedSha256: artifact.sha256,
+      token: token,
     );
 
     final manifest = <String, dynamic>{};

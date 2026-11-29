@@ -885,7 +885,8 @@ class AppUpdaterConfig {
       firebaseRemoteConfigEnabled:
           firebaseRemoteConfigEnabled ?? this.firebaseRemoteConfigEnabled,
       firebaseSettings: firebaseSettings ?? this.firebaseSettings,
-      firebaseConfigFetcher: firebaseConfigFetcher ?? this.firebaseConfigFetcher,
+      firebaseConfigFetcher:
+          firebaseConfigFetcher ?? this.firebaseConfigFetcher,
       checkFrequency: checkFrequency ?? this.checkFrequency,
       minimumVersion: minimumVersion ?? this.minimumVersion,
       onAnalyticsEvent: onAnalyticsEvent ?? this.onAnalyticsEvent,
@@ -1160,8 +1161,13 @@ class AppUpdater {
         final pattern5 = RegExp(r'"(\d+\.\d+\.\d+(?:\.\d+)?)",\[null,null');
 
         // Try each pattern in order of reliability
-        for (final pattern
-            in [pattern1, pattern2, pattern3, pattern5, pattern4]) {
+        for (final pattern in [
+          pattern1,
+          pattern2,
+          pattern3,
+          pattern5,
+          pattern4
+        ]) {
           final match = pattern.firstMatch(body);
           if (match != null) {
             final version = match.group(1);
@@ -1304,8 +1310,9 @@ class AppUpdater {
         final mandatoryElements = document.findAllElements('mandatory');
 
         return {
-          'version':
-              versionElements.isNotEmpty ? versionElements.first.innerText : null,
+          'version': versionElements.isNotEmpty
+              ? versionElements.first.innerText
+              : null,
           'url': urlElements.isNotEmpty ? urlElements.first.innerText : null,
           'releaseNotes': releaseNotesElements.isNotEmpty
               ? releaseNotesElements.first.innerText
@@ -1313,8 +1320,9 @@ class AppUpdater {
           'minimumVersion': minimumVersionElements.isNotEmpty
               ? minimumVersionElements.first.innerText
               : null,
-          'urgency':
-              urgencyElements.isNotEmpty ? urgencyElements.first.innerText : null,
+          'urgency': urgencyElements.isNotEmpty
+              ? urgencyElements.first.innerText
+              : null,
           'mandatory': mandatoryElements.isNotEmpty
               ? mandatoryElements.first.innerText
               : null,
@@ -1650,8 +1658,8 @@ class AppUpdater {
             latestVersion = info['version'];
             releaseNotes = info['releaseNotes'];
             if (info['releaseDate'] != null) {
-              releaseDate =
-                  DateTime.fromMillisecondsSinceEpoch(info['releaseDate'] * 1000);
+              releaseDate = DateTime.fromMillisecondsSinceEpoch(
+                  info['releaseDate'] * 1000);
             }
             updateUrl = 'https://flathub.org/apps/${config.flathubAppId}';
           }
@@ -2081,7 +2089,8 @@ class AppUpdater {
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: colorScheme.outline.withValues(alpha: 0.3)),
+                  border: Border.all(
+                      color: colorScheme.outline.withValues(alpha: 0.3)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -2290,7 +2299,8 @@ class AppUpdater {
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyLarge,
                     ),
-                    if (showReleaseNotes && updateInfo.releaseNotes != null) ...[
+                    if (showReleaseNotes &&
+                        updateInfo.releaseNotes != null) ...[
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -2570,7 +2580,8 @@ class AppUpdater {
         isPersistent: shouldBePersistent,
         onUpdate: handleUpdate,
         onLater: handleCancel,
-        onSkipVersion: showSkipVersion && !info.isMandatory ? handleSkipVersion : null,
+        onSkipVersion:
+            showSkipVersion && !info.isMandatory ? handleSkipVersion : null,
         onDoNotAskAgain:
             showDoNotAskAgain && !info.isMandatory ? handleDoNotAskAgain : null,
       );
@@ -2650,7 +2661,6 @@ class AppUpdater {
           );
           break;
       }
-
     }
 
     // Wrap with PopScope for persistent dialogs
