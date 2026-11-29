@@ -145,6 +145,20 @@ class ArtifactDownloader {
         actual != null &&
         actual.toLowerCase() != expectedSha256.toLowerCase()) {
       await partial.delete();
+      if (have > 0) {
+        // The bytes stitched after a resume do not match: the remote file
+        // changed since the partial was written. Fetch it once from zero
+        // instead of leaving the user with a failed update.
+        return download(
+          url,
+          destination: destination,
+          headers: headers,
+          onProgress: onProgress,
+          expectedSha256: expectedSha256,
+          resume: false,
+          token: token,
+        );
+      }
       throw const FileSystemException(
         'Downloaded file does not match the published SHA-256',
       );

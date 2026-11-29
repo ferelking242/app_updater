@@ -242,6 +242,24 @@ void main() {
     expect(server.ranges, contains('bytes=$offset-'));
   });
 
+  test('a stale partial is refetched from zero when the checksum fails',
+      () async {
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await controller.check();
+
+    const offset = 4096;
+    await File('${workDir.path}/app.apk.part')
+        .writeAsBytes(List<int>.filled(offset, 7));
+
+    final state = await controller.download();
+
+    expect(state.phase, UpdatePhase.readyToInstall, reason: '${state.error}');
+    expect(await File('${workDir.path}/app.apk').readAsBytes(), payload);
+  });
+
   test('pause stops the transfer and keeps it resumable', () async {
     final notifier = _SilentNotifier();
     final controller =
