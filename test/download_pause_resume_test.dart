@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:app_updater/app_updater.dart';
@@ -108,10 +107,9 @@ class _SilentNotifier implements UpdateNotifier {
 }
 
 class _PausingSource extends UpdateSource {
-  _PausingSource(this.candidate, {this.pauseAt = 0.3});
+  _PausingSource(this.candidate);
 
   final UpdateCandidate candidate;
-  final double pauseAt;
 
   @override
   String get id => 'pausing';
