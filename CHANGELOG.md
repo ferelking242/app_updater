@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## 3.3.1
+
+- **No more bogus versions.** A rolling release whose assets carry no version
+  (`android-tv-latest` / `watchtower-tv-arm64.apk`) used to resolve to the
+  architecture token (`64`), which then outranked every real version and was
+  announced as "version 64". Asset names now only yield a dotted version.
+- **TV builds stay on TV.** `UpdatePlatform.androidTv` (also parsed from
+  `android-tv`, `firetv`, `tv`) separates Android TV builds from phone builds:
+  a phone is never offered a TV APK and the other way round.
+  `AutoUpdateOptions.platform` overrides the detected platform for hosts that
+  cannot be identified automatically.
+- **Download is never silently dropped.** `download()` joins the transfer
+  already in flight instead of returning a stale state, and waits for a running
+  check instead of doing nothing — a second tap on "Download" no longer looks
+  dead.
+- **Resume is visible.** `UpdateState.partialBytes` / `partialBytes()` expose
+  the bytes already on disk, so a host can offer "Resume (42 %)" instead of a
+  bare "Download".
+- **Cancel really cancels.** `cancelDownload()` deletes the `.part` file, also
+  when the transfer was paused or a previous process died mid-download.
+
 ## 3.3.0
 
 - **Pausable downloads.** `AppUpdateController.pauseDownload()` stops the

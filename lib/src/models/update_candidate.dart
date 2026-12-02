@@ -12,6 +12,10 @@ int? parseIntOrNull(Object? value) {
 /// Platform an update artifact targets.
 enum UpdatePlatform {
   android,
+
+  /// Android TV / Fire TV: same APK format as [android], but builds published
+  /// for a TV are never offered to a phone (and the other way round).
+  androidTv,
   ios,
   macos,
   windows,
@@ -28,6 +32,12 @@ enum UpdatePlatform {
       case 'android':
       case 'apk':
         return UpdatePlatform.android;
+      case 'androidtv':
+      case 'android-tv':
+      case 'android_tv':
+      case 'firetv':
+      case 'tv':
+        return UpdatePlatform.androidTv;
       case 'ios':
       case 'ipa':
         return UpdatePlatform.ios;
@@ -114,7 +124,19 @@ class UpdateArtifact {
     return true;
   }
 
+  /// True when [fileName] is a build for Android TV / Fire TV.
+  static bool isTvBuild(String fileName) =>
+      _tvToken.hasMatch(fileName.toLowerCase());
+
+  static final RegExp _tvToken =
+      RegExp(r'(^|[^a-z0-9])(tv|firetv)([^a-z0-9]|$)');
+
   static bool _matchesPlatform(String name, UpdatePlatform platform) {
+    if (platform == UpdatePlatform.android && isTvBuild(name)) return false;
+    if (platform == UpdatePlatform.androidTv) {
+      return isTvBuild(name) &&
+          (name.contains('.apk') || name.contains('android'));
+    }
     const tokens = <UpdatePlatform, List<String>>{
       UpdatePlatform.android: ['.apk', 'android'],
       UpdatePlatform.ios: ['.ipa', 'ios'],

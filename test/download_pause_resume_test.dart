@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:app_updater/app_updater.dart';
@@ -17,40 +16,40 @@ class _SlowServer {
 
   Uri get url => Uri.parse('http://127.0.0.1:${_server!.port}/app.apk');
 
+  /// Handles requests concurrently: a paused transfer leaves its response
+  /// half-written, and a serial loop would never serve the resume request.
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    unawaited(() async {
-      await for (final request in _server!) {
-        try {
-          ranges.add(request.headers.value('range'));
-          if (request.method == 'HEAD') {
-            request.response.headers.contentLength = payload.length;
-            await request.response.close();
-            continue;
-          }
-          final start = _rangeStart(request.headers.value('range'));
-          final body = payload.sublist(start);
-          request.response.statusCode = start > 0 ? 206 : 200;
-          request.response.headers.contentLength = body.length;
-          if (start > 0) {
-            request.response.headers.set(
-              'content-range',
-              'bytes $start-${payload.length - 1}/${payload.length}',
-            );
-          }
-          request.response.headers.contentType = ContentType.binary;
-          for (var offset = 0; offset < body.length; offset += 1024) {
-            final end = (offset + 1024).clamp(0, body.length);
-            request.response.add(body.sublist(offset, end));
-            await request.response.flush();
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-          }
+    _server!.listen((request) async {
+      try {
+        ranges.add(request.headers.value('range'));
+        if (request.method == 'HEAD') {
+          request.response.headers.contentLength = payload.length;
           await request.response.close();
-        } catch (_) {
-          // The client hung up (pause): keep serving the next request.
+          return;
         }
+        final start = _rangeStart(request.headers.value('range'));
+        final body = payload.sublist(start);
+        request.response.statusCode = start > 0 ? 206 : 200;
+        request.response.headers.contentLength = body.length;
+        if (start > 0) {
+          request.response.headers.set(
+            'content-range',
+            'bytes $start-${payload.length - 1}/${payload.length}',
+          );
+        }
+        request.response.headers.contentType = ContentType.binary;
+        for (var offset = 0; offset < body.length; offset += 1024) {
+          final end = (offset + 1024).clamp(0, body.length);
+          request.response.add(body.sublist(offset, end));
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await request.response.close();
+      } catch (_) {
+        // The client hung up (pause): keep serving the next request.
       }
-    }());
+    });
   }
 
   static int _rangeStart(String? header) {
@@ -286,6 +285,85 @@ void main() {
     expect(File('${workDir.path}/app.apk.part').existsSync(), isFalse);
   });
 
+  test('pause stops the real transfer and resume continues from that byte',
+      () async {
+    final notifier = _SilentNotifier();
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      notifier,
+    );
+    await controller.check();
+
+    final transfer = controller.download();
+    while ((controller.state.progress ?? 0) <= 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    controller.pauseDownload();
+    final paused = await transfer;
+
+    expect(paused.phase, UpdatePhase.paused, reason: '${paused.error}');
+    final part = File('${workDir.path}/app.apk.part');
+    expect(part.existsSync(), isTrue);
+    final have = await part.length();
+    expect(have, greaterThan(0));
+    expect(have, lessThan(payload.length));
+    expect(File('${workDir.path}/app.apk').existsSync(), isFalse);
+
+    final resumed = await controller.resumeDownload();
+
+    expect(resumed.phase, UpdatePhase.readyToInstall,
+        reason: '${resumed.error}');
+    expect(await File('${workDir.path}/app.apk').readAsBytes(), payload);
+    expect(server.ranges, contains('bytes=$have-'));
+  });
+
+  test('cancel mid-transfer deletes the partial file', () async {
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await controller.check();
+
+    final transfer = controller.download();
+    while ((controller.state.progress ?? 0) <= 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    controller.cancelDownload();
+    final cancelled = await transfer;
+
+    expect(cancelled.phase, UpdatePhase.available);
+    expect(File('${workDir.path}/app.apk.part').existsSync(), isFalse);
+  });
+
+  test('a paused transfer resumes from disk in a fresh controller', () async {
+    final first = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await first.check();
+
+    final transfer = first.download();
+    while ((first.state.progress ?? 0) <= 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    first.pauseDownload();
+    await transfer;
+    final have = await File('${workDir.path}/app.apk.part').length();
+    expect(have, greaterThan(0));
+
+    final second = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await second.check();
+    final resumed = await second.download();
+
+    expect(resumed.phase, UpdatePhase.readyToInstall,
+        reason: '${resumed.error}');
+    expect(await File('${workDir.path}/app.apk').readAsBytes(), payload);
+    expect(server.ranges, contains('bytes=$have-'));
+  });
+
   test('cancel while paused forgets the download', () async {
     final controller = build(
         _PausingSource(candidateFor(server.url, payload)), _SilentNotifier());
@@ -296,5 +374,61 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect(controller.state.phase, UpdatePhase.available);
+  });
+
+  test('two download taps share the same transfer', () async {
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await controller.check();
+
+    final first = controller.download();
+    final second = controller.download();
+    expect(identical(first, second), isTrue);
+
+    final state = await first;
+    expect(state.phase, UpdatePhase.readyToInstall, reason: '${state.error}');
+    // One HEAD + one GET: the second tap never started a second transfer.
+    expect(server.ranges.where((range) => range != null), isEmpty);
+  });
+
+  test('cancel while paused deletes the partial file', () async {
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await controller.check();
+
+    final transfer = controller.download();
+    while ((controller.state.progress ?? 0) <= 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    controller.pauseDownload();
+    await transfer;
+    expect(controller.state.phase, UpdatePhase.paused);
+    expect(controller.state.partialBytes, greaterThan(0));
+
+    controller.cancelDownload();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    expect(controller.state.phase, UpdatePhase.available);
+    expect(controller.state.partialBytes, 0);
+    expect(File('${workDir.path}/app.apk.part').existsSync(), isFalse);
+  });
+
+  test('a check reports the bytes already on disk', () async {
+    final controller = build(
+      _HttpSource(candidateFor(server.url, payload)),
+      _SilentNotifier(),
+    );
+    await controller.check();
+    await File('${workDir.path}/app.apk.part')
+        .writeAsBytes(payload.sublist(0, 4096));
+
+    final state = await controller.check();
+
+    expect(state.phase, UpdatePhase.available);
+    expect(state.partialBytes, 4096);
   });
 }

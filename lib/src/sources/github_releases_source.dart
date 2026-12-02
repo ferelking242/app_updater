@@ -110,9 +110,14 @@ class GitHubReleasesSource extends UpdateSource {
   }
 
   /// Version carried by an asset name (`Watchtower-8.1.914-arm64.apk`).
+  ///
+  /// A rolling tag (`android-tv-latest`) carries no version, and its assets are
+  /// named after the architecture: `watchtower-tv-arm64.apk` used to resolve to
+  /// version `64`, which then outranked every real version and was announced as
+  /// "Watchtower 64".
   static String? _versionFromAssets(List<Map<String, dynamic>> assets) {
     for (final asset in assets) {
-      final version = VersionUtils.normalize(asset['name']?.toString());
+      final version = VersionUtils.fromFileName(asset['name']?.toString());
       if (version != null) return version;
     }
     return null;

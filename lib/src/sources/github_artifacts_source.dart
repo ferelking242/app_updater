@@ -268,7 +268,10 @@ class GitHubArtifactsSource extends UpdateSource {
         return !lower.contains('ios') &&
             !lower.contains('windows') &&
             !lower.contains('linux') &&
-            !lower.contains('macos');
+            !lower.contains('macos') &&
+            !UpdateArtifact.isTvBuild(lower);
+      case UpdatePlatform.androidTv:
+        return UpdateArtifact.isTvBuild(lower);
       case UpdatePlatform.ios:
         return lower.contains('ios') || lower.contains('ipa');
       case UpdatePlatform.windows:

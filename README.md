@@ -166,6 +166,7 @@ final controller = AppUpdateController(
     interval: Duration(hours: 6),
     downloadOnLaunch: false, // the notifier offers an explicit Download action
     abi: 'arm64-v8a',
+    // platform: UpdatePlatform.androidTv, // Android TV / Fire TV builds
   ),
 );
 
@@ -177,8 +178,14 @@ await controller.check(manual: true);
 ```
 
 `AppUpdateController` publishes a stream of `UpdateState` values
-(`checking`, `available`, `downloading`, `readyToInstall`, `installing`,
-`installed`, `failed`) so a badge, a snackbar or a progress bar can follow it.
+(`checking`, `available`, `downloading`, `paused`, `readyToInstall`,
+`installing`, `installed`, `failed`) so a badge, a snackbar or a progress bar
+can follow it. `UpdateState.partialBytes` tells you how much of the file is
+already on disk, so the button can say "Resume (42 %)" after an interruption.
+
+Phone builds and TV builds are kept apart: a release published for Android TV
+(`watchtower-tv-arm64.apk`) is never offered to a phone, and
+`UpdatePlatform.androidTv` selects those builds on a TV device.
 
 ---
 

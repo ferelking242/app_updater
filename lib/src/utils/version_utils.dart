@@ -19,6 +19,16 @@ class VersionUtils {
     return _integerPattern.firstMatch(value)?.group(0);
   }
 
+  /// Version embedded in a build file name (`Watchtower-8.1.914-arm64.apk`).
+  ///
+  /// Only a dotted version counts. A lone number in an asset name is almost
+  /// always an architecture (`arm64`, `x86_64`), and announcing it as the
+  /// version is how an app ends up offering "version 64".
+  static String? fromFileName(String? value) {
+    if (value == null) return null;
+    return _dottedPattern.firstMatch(value)?.group(0);
+  }
+
   /// Returns the build number of `1.2.3+42`, or null when absent.
   static int? buildNumber(String? value) {
     if (value == null) return null;

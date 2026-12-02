@@ -106,4 +106,41 @@ void main() {
 
     expect(candidate!.version, '8.1.914');
   });
+
+  test('never offers a TV build to a phone', () async {
+    final source = _source([
+      _release(
+        tag: 'android-tv-latest',
+        assets: const ['watchtower-tv-arm64.apk'],
+      ),
+      _release(
+        tag: 'v8.1.1123-tv',
+        assets: const ['watchtower-tv-8.1.1123-arm64.apk'],
+      ),
+      _release(
+        tag: 'android-8.1.1122',
+        assets: const ['Watchtower-8.1.1122-b1122-arm64-release.apk'],
+      ),
+    ]);
+
+    final phone = await source.fetchLatest(platform: UpdatePlatform.android);
+
+    expect(phone, isNotNull);
+    expect(phone!.version, '8.1.1122');
+    expect(phone.artifacts.single.fileName, contains('release.apk'));
+
+    final tv = await source.fetchLatest(platform: UpdatePlatform.androidTv);
+    expect(tv!.version, '8.1.1123');
+  });
+
+  test('a rolling TV tag does not resolve to the architecture token', () async {
+    final source = _source([
+      _release(
+        tag: 'android-tv-latest',
+        assets: const ['watchtower-tv-arm64.apk'],
+      ),
+    ]);
+
+    expect(await source.fetchLatest(platform: UpdatePlatform.android), isNull);
+  });
 }

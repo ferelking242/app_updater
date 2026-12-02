@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -34,6 +35,7 @@ class UpdateState {
     this.candidate,
     this.prepared,
     this.progress,
+    this.partialBytes = 0,
     this.error,
   });
 
@@ -44,6 +46,10 @@ class UpdateState {
 
   /// 0..1 while downloading, null when the total size is unknown.
   final double? progress;
+
+  /// Bytes already on disk in the `.part` file, so a caller can offer
+  /// "Resume" instead of a bare "Download" after an interruption.
+  final int partialBytes;
   final Object? error;
 
   bool get updateAvailable =>
@@ -60,6 +66,7 @@ class UpdateState {
     UpdateCandidate? candidate,
     PreparedUpdate? prepared,
     double? progress,
+    int? partialBytes,
     Object? error,
     bool clearError = false,
     bool clearPrepared = false,
@@ -70,6 +77,7 @@ class UpdateState {
       candidate: candidate ?? this.candidate,
       prepared: clearPrepared ? null : prepared ?? this.prepared,
       progress: progress ?? this.progress,
+      partialBytes: partialBytes ?? this.partialBytes,
       error: clearError ? null : error ?? this.error,
     );
   }
@@ -90,6 +98,7 @@ class AutoUpdateOptions {
     this.notifyWhenUpToDate = false,
     this.channel = 'stable',
     this.abi,
+    this.platform,
   });
 
   /// Value used until the user flips the switch in the app settings.
@@ -117,6 +126,10 @@ class AutoUpdateOptions {
 
   /// ABI of the current device (`arm64-v8a`), used to pick the right artifact.
   final String? abi;
+
+  /// Overrides the detected platform, for hosts that run on a device the
+  /// package cannot identify (Android TV, Fire TV, a desktop emulator).
+  final UpdatePlatform? platform;
 }
 
 /// Host-app hook used to surface updates (notification, snackbar, ...).
@@ -229,6 +242,7 @@ class AppUpdateController {
   Timer? _timer;
   bool _busy = false;
   DownloadToken? _downloadToken;
+  Future<UpdateState>? _downloadFuture;
 
   /// Every state transition, for UI badges and debug overlays.
   Stream<UpdateState> get states => _states.stream;
@@ -289,7 +303,7 @@ class AppUpdateController {
     try {
       final current = await currentVersion();
       final candidate = await source.fetchLatest(
-        platform: UpdatePlatform.current(),
+        platform: options.platform ?? UpdatePlatform.current(),
         channel: options.channel,
         abi: options.abi,
       );
@@ -320,12 +334,14 @@ class AppUpdateController {
       final pending = await pendingUpdate();
       final resumable = pending != null &&
           VersionUtils.compare(pending.version, candidate.version) >= 0;
+      final partialBytes = resumable ? 0 : await _partialBytesFor(candidate);
       final state = UpdateState(
         phase: resumable ? UpdatePhase.readyToInstall : UpdatePhase.available,
         info: info,
         candidate: candidate,
         prepared: resumable ? pending : null,
         progress: resumable ? 1 : null,
+        partialBytes: partialBytes,
       );
       if (!resumable && pending != null) {
         // A newer build superseded it: drop the marker and the stale APK.
@@ -353,10 +369,25 @@ class AppUpdateController {
   }
 
   /// Downloads the artifact of the current candidate.
-  Future<UpdateState> download({bool installAfterDownload = false}) async {
+  ///
+  /// Safe to call twice: a second call while a transfer is running joins it
+  /// instead of returning a stale state, which used to make the "Download"
+  /// button look dead when a check was still in flight.
+  Future<UpdateState> download({bool installAfterDownload = false}) {
+    final running = _downloadFuture;
+    if (running != null) return running;
+    final future = _download(installAfterDownload: installAfterDownload);
+    return _downloadFuture = future.whenComplete(() => _downloadFuture = null);
+  }
+
+  Future<UpdateState> _download({bool installAfterDownload = false}) async {
+    // A check in flight owns the network and will replace the candidate: wait
+    // for it instead of silently doing nothing.
+    for (var wait = 0; wait < 600 && _busy; wait++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     final candidate = _state.candidate;
     if (candidate == null) return _state;
-    if (_busy) return _state;
 
     final artifact = candidate.artifactFor(abi: options.abi);
     if (artifact == null) {
@@ -369,10 +400,15 @@ class AppUpdateController {
     _busy = true;
     final token = DownloadToken();
     _downloadToken = token;
+    final partialBytes = await _partialBytesFor(candidate);
+    final totalBytes = artifact.sizeBytes ?? 0;
     _emit(
       _state.copyWith(
         phase: UpdatePhase.downloading,
-        progress: _state.progress ?? 0,
+        progress: partialBytes > 0 && totalBytes > 0
+            ? partialBytes / totalBytes
+            : _state.progress ?? 0,
+        partialBytes: partialBytes,
         clearError: true,
       ),
     );
@@ -403,7 +439,10 @@ class AppUpdateController {
       return _state;
     } on DownloadPausedException {
       // The partial file is on disk: the next download() resumes from it.
-      final state = _state.copyWith(phase: UpdatePhase.paused);
+      final state = _state.copyWith(
+        phase: UpdatePhase.paused,
+        partialBytes: await _partialBytesFor(candidate),
+      );
       _emit(state);
       await _notifier.showPaused(state);
       return state;
@@ -411,6 +450,7 @@ class AppUpdateController {
       final state = _state.copyWith(
         phase: UpdatePhase.available,
         progress: 0,
+        partialBytes: 0,
         clearError: true,
       );
       _emit(state);
@@ -441,18 +481,59 @@ class AppUpdateController {
 
   /// Stops the transfer and drops the partial file.
   void cancelDownload() {
-    if (_state.phase != UpdatePhase.downloading) {
-      // Nothing in flight: forget the downloaded build as well.
-      unawaited(clearPrepared(deleteFile: true));
-      if (_state.phase == UpdatePhase.paused) {
-        _emit(
-          _state.copyWith(phase: UpdatePhase.available, progress: 0),
-        );
-        unawaited(_notifier.cancel());
-      }
+    if (_state.phase == UpdatePhase.downloading) {
+      _downloadToken?.cancel();
       return;
     }
-    _downloadToken?.cancel();
+    if (_state.phase == UpdatePhase.paused ||
+        _state.phase == UpdatePhase.failed) {
+      unawaited(_discardDownload());
+      return;
+    }
+    // Nothing in flight: still clear a partial left behind by a killed process
+    // so the next attempt does not silently resume an abandoned transfer.
+    unawaited(_deletePartial());
+  }
+
+  Future<void> _discardDownload() async {
+    await clearPrepared(deleteFile: true);
+    await _deletePartial();
+    _emit(
+      _state.copyWith(
+          phase: UpdatePhase.available, progress: 0, partialBytes: 0),
+    );
+    await _notifier.cancel();
+  }
+
+  /// Bytes already received for the current candidate, 0 when there is none.
+  Future<int> partialBytes() async {
+    final candidate = _state.candidate;
+    return candidate == null ? 0 : _partialBytesFor(candidate);
+  }
+
+  Future<int> _partialBytesFor(UpdateCandidate candidate) async {
+    final artifact = candidate.artifactFor(abi: options.abi);
+    if (artifact == null) return 0;
+    try {
+      final dir = await _resolveWorkDir();
+      final part = File(p.join(dir.path, '${artifact.fileName}.part'));
+      return await part.exists() ? await part.length() : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<void> _deletePartial() async {
+    final candidate = _state.candidate;
+    final artifact = candidate?.artifactFor(abi: options.abi);
+    if (artifact == null) return;
+    try {
+      final dir = await _resolveWorkDir();
+      final part = File(p.join(dir.path, '${artifact.fileName}.part'));
+      if (await part.exists()) await part.delete();
+    } catch (_) {
+      // Best effort: the download restarts from zero if the file survives.
+    }
   }
 
   /// Installs the downloaded build.
