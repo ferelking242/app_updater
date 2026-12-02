@@ -114,4 +114,29 @@ void main() {
       expect(restored.artifacts.single.sha256, 'abc');
     });
   });
+
+  test('a checksum file is never offered as the build to install', () {
+    final candidate = UpdateCandidate(
+      version: '8.1.1122',
+      platform: UpdatePlatform.android,
+      artifacts: const [
+        UpdateArtifact(
+          fileName: 'Watchtower-8.1.1122-b1122-arm64-release.apk',
+          url: 'https://example.test/app.apk',
+        ),
+        UpdateArtifact(
+          fileName: 'Watchtower-8.1.1122-b1122-arm64-release.apk.sha256',
+          url: 'https://example.test/app.apk.sha256',
+        ),
+      ],
+    );
+
+    final artifact = candidate.artifactFor(abi: 'arm64-v8a');
+
+    expect(artifact!.fileName, endsWith('.apk'));
+    expect(
+      candidate.artifacts.last.matches(platform: UpdatePlatform.android),
+      isFalse,
+    );
+  });
 }

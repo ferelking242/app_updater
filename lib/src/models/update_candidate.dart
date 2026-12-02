@@ -115,6 +115,7 @@ class UpdateArtifact {
   /// True when the file name matches the current platform and [abi].
   bool matches({UpdatePlatform? platform, String? abi}) {
     final name = fileName.toLowerCase();
+    if (isSidecar(name)) return false;
     if (platform != null && !_matchesPlatform(name, platform)) return false;
     if (abi != null && abi.isNotEmpty) {
       final normalized = abi.toLowerCase();
@@ -123,6 +124,23 @@ class UpdateArtifact {
     }
     return true;
   }
+
+  /// True for the checksum/signature files published next to a build
+  /// (`Watchtower-8.1.1122-arm64-release.apk.sha256`). They contain the
+  /// installer extension, so without this filter they were offered as
+  /// downloadable builds.
+  static bool isSidecar(String fileName) {
+    final name = fileName.toLowerCase();
+    return _sidecarSuffixes.any(name.endsWith);
+  }
+
+  static const List<String> _sidecarSuffixes = [
+    '.sha256',
+    '.sha512',
+    '.md5',
+    '.sig',
+    '.asc',
+  ];
 
   /// True when [fileName] is a build for Android TV / Fire TV.
   static bool isTvBuild(String fileName) =>
@@ -291,7 +309,11 @@ class UpdateCandidate {
         .where((a) => a.matches(platform: targetPlatform))
         .toList(growable: false);
     if (platformOnly.isNotEmpty) return platformOnly.first;
-    return artifacts.isEmpty ? null : artifacts.first;
+    if (artifacts.isEmpty) return null;
+    return artifacts.firstWhere(
+      (a) => !UpdateArtifact.isSidecar(a.fileName),
+      orElse: () => artifacts.first,
+    );
   }
 
   UpdateCandidate copyWith({

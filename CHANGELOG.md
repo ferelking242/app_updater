@@ -22,6 +22,9 @@ All notable changes to this project will be documented in this file.
   bare "Download".
 - **Cancel really cancels.** `cancelDownload()` deletes the `.part` file, also
   when the transfer was paused or a previous process died mid-download.
+- **Checksum files are not builds.** `*.apk.sha256`, `.sig`, `.asc`, `.md5`
+  and `.sha512` sidecars are skipped when picking the artifact to download;
+  they contain the installer extension and were offered as installable.
 
 ## 3.3.0
 
