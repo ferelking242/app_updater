@@ -377,6 +377,7 @@ with an install action — lives in [docs/AUTO_UPDATE.md](docs/AUTO_UPDATE.md).
 | Platform | Stores | Direct builds |
 |---|---|---|
 | Android | Play Store | APK (release, artifact or CI feed) |
+| Android TV / Fire TV | Play Store | APK tagged `tv` (`UpdatePlatform.androidTv`) |
 | iOS | App Store, TestFlight | IPA (TrollStore / enterprise) |
 | macOS | Mac App Store | DMG, PKG |
 | Windows | Microsoft Store | EXE, MSIX |
